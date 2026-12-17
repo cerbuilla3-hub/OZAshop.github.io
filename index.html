@@ -220,12 +220,12 @@ function checkout(){
     const items=ids.map(i=>({id:i,name:prod(i).name,qty:cart[i],price:prod(i).price}));
     const order={name,place,time,items,total:items.reduce((s,x)=>s+x.price*x.qty,0)};
     const btn=$("#send");btn.disabled=true;btn.textContent="Отправка…";
-    let ok=false;
+    let ok=false,noConsent=false;
     if(tg?.initData){ // напрямую на сервер бота — работает при любом запуске
-      try{const r=await fetch(API_URL.replace(/\/$/,"")+"/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order})});ok=r.ok}catch(e){}
+      try{const r=await fetch(API_URL.replace(/\/$/,"")+"/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order})});ok=r.ok;if(r.status===403)noConsent=true}catch(e){}
     }
-    if(!ok&&tg?.sendData&&!tg.initDataUnsafe?.query_id){tg.sendData(JSON.stringify(order));ok=true} // запасной путь: кнопка-клавиатура
-    if(!ok){btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)("Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.");return}
+    if(!ok&&!noConsent&&tg?.sendData&&!tg.initDataUnsafe?.query_id){tg.sendData(JSON.stringify(order));ok=true} // запасной путь: кнопка-клавиатура
+    if(!ok){btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)(noConsent?"Сначала откройте чат с ботом, нажмите /start и согласитесь с передачей данных.":"Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.");return}
     Object.keys(cart).forEach(k=>delete cart[k]);
     go("done");
   };
