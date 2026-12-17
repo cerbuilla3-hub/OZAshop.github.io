@@ -84,6 +84,8 @@ body,.item,nav,.crow,.f,.qty,.ph,.hero{transition:background-color .3s,color .3s
 <script>
 /* ====== НАСТРОЙКИ ====== */
 const CURRENCY = "₴";
+// Адрес, где работает бот (тот же, что в WEBAPP_URL). Если index.html раздаёт сам бот — оставьте как есть.
+const API_URL = location.origin;
 // Товары: id, name, price, stock (остаток), img (ссылка на фото), desc
 const PRODUCTS = [
   {id:1,name:"Товар 1",price:250,stock:12,img:"",desc:"Описание товара 1."},
@@ -212,13 +214,18 @@ function checkout(){
     <label for="tm">Время встречи</label><input class="f" id="tm" type="datetime-local">
     <button class="main" style="width:100%;margin-top:20px" id="send">Отправить заказ</button>`;
   $("#bk").onclick=()=>go("cart");
-  $("#send").onclick=()=>{
+  $("#send").onclick=async()=>{
     const name=$("#nm").value.trim(),place=$("#pl").value.trim(),time=$("#tm").value;
     if(!name||!place||!time){tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)("Заполните имя, место и время встречи.");return}
     const items=ids.map(i=>({id:i,name:prod(i).name,qty:cart[i],price:prod(i).price}));
-    const total=items.reduce((s,x)=>s+x.price*x.qty,0);
-    const order={name,place,time,items,total};
-    if(tg?.sendData){tg.sendData(JSON.stringify(order))}   // уйдёт боту (работает при запуске из кнопки клавиатуры)
+    const order={name,place,time,items,total:items.reduce((s,x)=>s+x.price*x.qty,0)};
+    const btn=$("#send");btn.disabled=true;btn.textContent="Отправка…";
+    let ok=false;
+    if(tg?.initData){ // напрямую на сервер бота — работает при любом запуске
+      try{const r=await fetch(API_URL.replace(/\/$/,"")+"/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order})});ok=r.ok}catch(e){}
+    }
+    if(!ok&&tg?.sendData&&!tg.initDataUnsafe?.query_id){tg.sendData(JSON.stringify(order));ok=true} // запасной путь: кнопка-клавиатура
+    if(!ok){btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)("Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.");return}
     Object.keys(cart).forEach(k=>delete cart[k]);
     go("done");
   };
