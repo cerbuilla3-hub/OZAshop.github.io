@@ -97,7 +97,7 @@ const CURRENCY = "₴";
 // Адрес, где работает бот (тот же, что в WEBAPP_URL). Если index.html раздаёт сам бот — оставьте как есть.
 const API_URL = location.origin;
 // Товары: id, name, price, stock (остаток), img (ссылка на фото), desc
-const PRODUCTS = [
+let PRODUCTS = [
   {id:1,name:"Товар 1",price:250,stock:12,img:"",desc:"Описание товара 1."},
   {id:2,name:"Товар 2",price:300,stock:8,img:"",desc:"Описание товара 2."},
   {id:3,name:"Товар 3",price:280,stock:0,img:"",desc:"Описание товара 3."},
@@ -163,7 +163,7 @@ function catalog(){
       <div class="t"><div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}</div>
       <div class="stock">${p.stock>0?"В наличии: "+p.stock:"Нет в наличии"}</div></div>
       <button class="ic" data-add="${p.id}" ${p.stock<1?"disabled":""} aria-label="В корзину">${ICON_CART}</button>
-    </div>`).join("");
+    </div>`).join("")+(PRODUCTS.length?"":'<div class="empty">Каталог пока пуст.</div>');
   fit();
   view.querySelectorAll(".item").forEach(el=>el.onclick=e=>{
     const a=e.target.closest("[data-add]");
@@ -296,7 +296,15 @@ function info(){view.innerHTML=`<button class="back" id="bk">${ICON_BACK}Наз�
 $("#nCart").onclick=()=>go("cart");
 $("#nInfo").onclick=()=>go("info");
 $("#nHome").onclick=()=>go("catalog");
-render();
+// каталог, который продавец редактирует через бота (products.json на сайте); если не загрузился — встроенный список выше
+async function loadProducts(){
+  try{const c=new AbortController(),to=setTimeout(()=>c.abort(),3500);
+    const r=await fetch("products.json?t="+Date.now(),{signal:c.signal,cache:"no-store"});clearTimeout(to);
+    if(r.ok){const j=await r.json();if(Array.isArray(j))PRODUCTS=j}}catch(e){}
+  Object.keys(cart).forEach(k=>{if(!prod(k))delete cart[k]});
+}
+view.innerHTML='<div class="empty">Загрузка…</div>';
+loadProducts().then(render);
 </script>
 </body>
 </html>
