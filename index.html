@@ -70,6 +70,16 @@ nav button svg{transition:transform .25s}
 nav button.on svg{transform:translateY(-2px) scale(1.12)}
 body,.item,nav,.crow,.f,.qty,.ph,.hero{transition:background-color .3s,color .3s,border-color .3s}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:10px 14px;border-radius:12px;border:1px solid var(--ln);background:var(--card);font-weight:600;font-size:14px}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.slot{height:42px;border-radius:10px;border:1px solid var(--ln);background:var(--card);font-weight:600;font-size:14px}
+.chip.on,.slot.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+.chip:disabled{opacity:.35;text-decoration:line-through}
+.slot:disabled{opacity:.35;text-decoration:line-through}
+.note{color:var(--mut);font-size:14px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -204,6 +214,44 @@ function cartPage(){
   $("#bk").onclick=backFromCart;
 }
 
+// ---- время встреч ----
+const DEF={f:600,t:1200,l:30,d:7,b:[]};
+function cfgFromUrl(){try{const c=new URLSearchParams(location.search).get("c");return c?JSON.parse(atob(c.replace(/-/g,"+").replace(/_/g,"/"))):null}catch(e){return null}}
+let CFG=cfgFromUrl()||DEF, selDate=null, selTime=null;
+const pad=n=>String(n).padStart(2,"0");
+const dkey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const hm=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`;
+async function refreshCfg(){
+  try{const c=new AbortController(),to=setTimeout(()=>c.abort(),2500);
+    const r=await fetch(API_URL.replace(/\/$/,"")+"/slots",{signal:c.signal});clearTimeout(to);
+    if(r.ok){const j=await r.json();if(j&&j.l)CFG=j}}catch(e){}
+}
+function slotFree(date,m){
+  if(CFG.b.includes(`${date} ${hm(m)}`))return false;
+  const n=new Date();return !(date===dkey(n)&&m<=n.getHours()*60+n.getMinutes());
+}
+const win=date=>{const o=CFG.o||{};return date in o?o[date]:[CFG.f,CFG.t]};
+const slotList=date=>{const w=win(date),a=[];if(!w)return a;for(let m=w[0];m+CFG.l<=w[1];m+=CFG.l)a.push(m);return a};
+function days(){return Array.from({length:CFG.d},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i);return d})}
+function drawTimes(){
+  const box=$("#slots"),list=slotList(selDate);
+  if(!list.length){box.innerHTML="";$("#slotNote").textContent="В этот день заказы не принимаются.";return}
+  box.innerHTML=list.map(m=>`<button class="slot${selTime===m?" on":""}" data-m="${m}" ${slotFree(selDate,m)?"":"disabled"}>${hm(m)}</button>`).join("");
+  $("#slotNote").textContent=list.some(m=>slotFree(selDate,m))?"Зачёркнутое время уже занято.":"На этот день свободного времени нет.";
+  box.querySelectorAll(".slot").forEach(b=>b.onclick=()=>{selTime=+b.dataset.m;drawTimes()});
+}
+function drawDays(keep){
+  const ds=days(),today=dkey(new Date());
+  if(!keep||!selDate||!ds.some(d=>dkey(d)===selDate)){
+    selDate=dkey((ds.find(d=>slotList(dkey(d)).some(m=>slotFree(dkey(d),m)))||ds[0]));selTime=null}
+  const box=$("#days");
+  box.innerHTML=ds.map(d=>{const k=dkey(d);
+    const t=k===today?"Сегодня":d.toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"numeric"});
+    return `<button class="chip${k===selDate?" on":""}" data-k="${k}" ${slotList(k).length?"":"disabled"}>${t}</button>`}).join("");
+  box.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{selDate=b.dataset.k;selTime=null;drawDays(true)});
+  drawTimes();
+}
+
 function checkout(){
   const ids=Object.keys(cart).map(Number);
   if(!ids.length)return go("cart");
@@ -211,21 +259,32 @@ function checkout(){
   view.innerHTML=`<button class="back" id="bk">${ICON_BACK}Назад</button><h1>Оформление заказа</h1>
     <label for="nm">Ваше имя</label><input class="f" id="nm" value="${esc(u?.first_name||"")}" autocomplete="name">
     <label for="pl">Место встречи</label><input class="f" id="pl">
-    <label for="tm">Время встречи</label><input class="f" id="tm" type="datetime-local">
+    <label>Дата встречи</label><div class="chips" id="days"></div>
+    <label>Время встречи</label><div class="slots" id="slots"></div><div class="note" id="slotNote"></div>
     <button class="main" style="width:100%;margin-top:20px" id="send">Отправить заказ</button>`;
   $("#bk").onclick=()=>go("cart");
+  selDate=null;selTime=null;
+  drawDays();
+  refreshCfg().then(()=>{if(page==="checkout")drawDays(true)});
   $("#send").onclick=async()=>{
-    const name=$("#nm").value.trim(),place=$("#pl").value.trim(),time=$("#tm").value;
-    if(!name||!place||!time){tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)("Заполните имя, место и время встречи.");return}
+    const name=$("#nm").value.trim(),place=$("#pl").value.trim();
+    if(!name||!place||selTime===null){tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)("Заполните имя, место встречи и выберите дату и время.");return}
+    const time=`${selDate} ${hm(selTime)}`;
     const items=ids.map(i=>({id:i,name:prod(i).name,qty:cart[i],price:prod(i).price}));
     const order={name,place,time,items,total:items.reduce((s,x)=>s+x.price*x.qty,0)};
     const btn=$("#send");btn.disabled=true;btn.textContent="Отправка…";
-    let ok=false,noConsent=false;
+    let ok=false,err="";
     if(tg?.initData){ // напрямую на сервер бота — работает при любом запуске
-      try{const r=await fetch(API_URL.replace(/\/$/,"")+"/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order})});ok=r.ok;if(r.status===403)noConsent=true}catch(e){}
+      try{const r=await fetch(API_URL.replace(/\/$/,"")+"/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order})});
+        ok=r.ok;if(!ok){const j=await r.json().catch(()=>({}));err=j.reason||""}}catch(e){}
     }
-    if(!ok&&!noConsent&&tg?.sendData&&!tg.initDataUnsafe?.query_id){tg.sendData(JSON.stringify(order));ok=true} // запасной путь: кнопка-клавиатура
-    if(!ok){btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");(tg?.showAlert||alert)(noConsent?"Сначала откройте чат с ботом, нажмите /start и согласитесь с передачей данных.":"Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.");return}
+    if(!ok&&!err&&tg?.sendData&&!tg.initDataUnsafe?.query_id){tg.sendData(JSON.stringify(order));ok=true} // запасной путь: кнопка-клавиатура
+    if(!ok){
+      btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");
+      if(err==="busy"||err==="closed"||err==="bad_time"){await refreshCfg();drawDays(true)}
+      const msg={busy:"Это время уже занято. Выберите другое.",closed:"На это время приём заказов недоступен. Выберите другое.",bad_time:"Выберите дату и время ещё раз.",
+        consent:"Сначала откройте чат с ботом, нажмите /start и согласитесь с передачей данных."}[err]||"Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.";
+      (tg?.showAlert||alert)(msg);return}
     Object.keys(cart).forEach(k=>delete cart[k]);
     go("done");
   };
