@@ -282,9 +282,10 @@ function checkout(){
     if(!ok){
       btn.disabled=false;btn.textContent="Отправить заказ";tg?.HapticFeedback?.notificationOccurred("error");
       if(err==="busy"||err==="closed"||err==="bad_time"){await refreshCfg();drawDays(true)}
-      const msg={busy:"Это время уже занято. Выберите другое.",closed:"На это время приём заказов недоступен. Выберите другое.",bad_time:"Выберите дату и время ещё раз.",
+      if(err==="stock"){await loadProducts();updBadge()}
+      const msg={stock:"Столько товара уже нет в наличии. Проверьте количество в корзине.",busy:"Это время уже занято. Выберите другое.",closed:"На это время приём заказов недоступен. Выберите другое.",bad_time:"Выберите дату и время ещё раз.",
         consent:"Сначала откройте чат с ботом, нажмите /start и согласитесь с передачей данных."}[err]||"Не удалось отправить заказ. Проверьте интернет и попробуйте ещё раз.";
-      (tg?.showAlert||alert)(msg);return}
+      (tg?.showAlert||alert)(msg);if(err==="stock")go("cart");return}
     Object.keys(cart).forEach(k=>delete cart[k]);
     go("done");
   };
@@ -301,7 +302,7 @@ async function loadProducts(){
   try{const c=new AbortController(),to=setTimeout(()=>c.abort(),3500);
     const r=await fetch("products.json?t="+Date.now(),{signal:c.signal,cache:"no-store"});clearTimeout(to);
     if(r.ok){const j=await r.json();if(Array.isArray(j))PRODUCTS=j}}catch(e){}
-  Object.keys(cart).forEach(k=>{if(!prod(k))delete cart[k]});
+  Object.keys(cart).forEach(k=>{const p=prod(k);if(!p)delete cart[k];else{cart[k]=Math.min(cart[k],p.stock);if(cart[k]<1)delete cart[k]}});
 }
 view.innerHTML='<div class="empty">Загрузка…</div>';
 loadProducts().then(render);
